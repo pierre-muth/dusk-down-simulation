@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>1,000,000 Satellite Dawn-Dusk Constellation</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #03050a;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+    #canvas-container { width: 100vw; height: 100vh; }
+    #hud {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      width: 320px;
+      background: rgba(10, 15, 28, 0.82);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(100, 160, 255, 0.25);
+      border-radius: 12px;
+      padding: 16px;
+      font-size: 13px;
+      line-height: 1.5;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+      max-height: calc(100vh - 32px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .hud-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    #hud-content {
+      overflow-y: auto;
+      min-height: 0;
+    }
+    #hud-toggle {
+      color: #c9d1d9;
+      background: rgba(100, 160, 255, 0.12);
+      border: 1px solid rgba(100, 160, 255, 0.35);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font: inherit;
+      cursor: pointer;
+    }
+    #hud-toggle:hover { background: rgba(100, 160, 255, 0.25); }
+    #hud-toggle:focus-visible { outline: 2px solid #79c0ff; outline-offset: 2px; }
+    h1 {
+      font-size: 15px;
+      font-weight: 600;
+      color: #79c0ff;
+    }
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+    .stat-val { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .ok { color: #3fb950; }
+    .warn { color: #f85149; }
+    hr {
+      border: 0;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      margin: 12px 0;
+    }
+    label {
+      display: block;
+      margin-top: 10px;
+      font-size: 12px;
+      color: #8b949e;
+    }
+    .control-header {
+      display: flex;
+      justify-content: space-between;
+      color: #c9d1d9;
+      margin-bottom: 4px;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: #58a6ff;
+      cursor: pointer;
+    }
+    .warp-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9px;
+      color: #8b949e;
+    }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+      color: #c9d1d9;
+      cursor: pointer;
+    }
+    .legend {
+      margin-top: 12px;
+      font-size: 11px;
+      color: #8b949e;
+    }
+    details { margin-top: 12px; color: #aab8c8; font-size: 11px; }
+    details p { margin-top: 6px; }
+    summary { cursor: pointer; color: #c9d1d9; }
+    #crosshair {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 48px;
+      height: 48px;
+      border: 2px solid rgba(255, 255, 255, 0.65);
+      border-radius: 50%;
+      box-shadow: 0 0 12px rgba(120, 180, 255, 0.6);
+      pointer-events: none;
+      display: none;
+    }
+    #crosshair::before, #crosshair::after {
+      content: '';
+      position: absolute;
+      background: rgba(255, 255, 255, 0.65);
+    }
+    #crosshair::before {
+      left: 50%; top: -18px; bottom: -18px; width: 2px;
+      transform: translateX(-50%);
+    }
+    #crosshair::after {
+      top: 50%; left: -18px; right: -18px; height: 2px;
+      transform: translateY(-50%);
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./three.module.js",
+        "three/addons/controls/OrbitControls.js": "./OrbitControls.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="crosshair"></div>
+
+  <div id="hud">
+    <div class="hud-header">
+      <h1>Dawn-Dusk Mega-Constellation</h1>
+      <button type="button" id="hud-toggle" aria-controls="hud-content" aria-expanded="true" aria-label="Collapse settings">Hide</button>
+    </div>
+    <div id="hud-content">
+    <div class="stat-row"><span>Simulation UTC:</span><span class="stat-val" id="utc-time">—</span></div>
+    <div class="stat-row"><span>Station solar time:</span><span class="stat-val" id="station-time">— select a station —</span></div>
+    <hr />
+    <div class="stat-row"><span>Satellites Rendered:</span><span class="stat-val">1,000,000</span></div>
+    <div class="stat-row"><span>Shells (1 km step):</span><span class="stat-val">500 (2,000/shell)</span></div>
+    <div class="stat-row"><span>Eccentricity (e):</span><span class="stat-val">0.0000 (Circular)</span></div>
+    <div class="stat-row"><span>Inclination (SSO):</span><span class="stat-val" id="inc-val">101.67° – 104.58°</span></div>
+    <div class="stat-row"><span>Shadow Status:</span><span class="stat-val" id="shadow-status">Calculating…</span></div>
+
+    <hr />
+
+    <label>
+      <div class="control-header">
+        <span>Base Altitude</span>
+        <span id="alt-label">1,450 km</span>
+      </div>
+      <input type="range" id="alt-slider" min="500" max="2000" step="10" value="1450" />
+    </label>
+
+    <label>
+      <div class="control-header">
+        <span>Date (UTC)</span>
+        <span id="date-label">—</span>
+      </div>
+      <input type="range" id="date-slider" min="1" max="365" step="1" value="1" />
+    </label>
+    <div class="control-header">
+      <span>Solar declination</span>
+      <span class="stat-val" id="declination-label">—</span>
+    </div>
+
+    <label>
+      <div class="control-header">
+        <span>Node Spread (RAAN)</span>
+        <span id="ltan-label">±0.0° (Pure Terminator)</span>
+      </div>
+      <input type="range" id="ltan-slider" min="0" max="30" step="0.5" value="0" />
+    </label>
+
+    <label>
+      <div class="control-header">
+        <span>Time Warp</span>
+        <span id="speed-label">100x</span>
+      </div>
+      <input type="range" id="speed-slider" min="-400" max="400" step="1" value="300" list="speed-stops" />
+      <datalist id="speed-stops">
+        <option value="-400"></option><option value="-300"></option><option value="-200"></option>
+        <option value="-100"></option><option value="0"></option><option value="100"></option>
+        <option value="200"></option><option value="300"></option><option value="400"></option>
+      </datalist>
+      <div class="warp-ticks" aria-hidden="true">
+        <span>−1k</span><span>−100</span><span>−10</span><span>−1</span><span>0</span>
+        <span>1</span><span>10</span><span>100</span><span>1k</span>
+      </div>
+    </label>
+
+    <label class="checkbox-row">
+      <input type="checkbox" id="eclipse-toggle" />
+      <span>Show eclipsed satellites in red (diagnostic)</span>
+    </label>
+
+    <hr />
+
+    <div class="control-header">
+      <span>Surface Station</span>
+      <span id="station-label">&mdash; click the globe &mdash;</span>
+    </div>
+    <div class="control-header">
+      <span>Local Sun</span>
+      <span class="stat-val" id="sun-el">&mdash;</span>
+    </div>
+    <label class="checkbox-row">
+      <input type="checkbox" id="surface-toggle" disabled />
+      <span>Ground View (500 m above station)</span>
+    </label>
+    <label>
+      <div class="control-header">
+        <span>Camera FOV</span>
+        <span id="fov-label">90°</span>
+      </div>
+      <input type="range" id="fov-slider" min="20" max="110" step="1" value="90" disabled />
+    </label>
+    <hr />
+    <div class="legend">
+      <div>Orbit: drag to rotate • Scroll to zoom • Right-drag to pan</div>
+      <div>Ground: drag to look around • Horizon stays level</div>
+    </div>
+    <details>
+      <summary>Model and limitations</summary>
+      <p>Each point represents a 10 × 10 m Sun-facing panel. Its front reflects 10% diffusely and 5% in an energy-normalized glint lobe with a 1° half-width at half maximum; its back is dark. A flat mirror's glint points back toward the Sun, so it peaks when the observer is in that direction from the satellite.</p>
+      <p>Brightness includes projected area, inverse-square distance and Earth eclipse. The atmosphere is an approximate clear-sky model: blue daylight, sunward twilight colours, a space-view limb, and simplified ground-view extinction and sky contrast. It omits clouds, weather and detailed scattering; pixel exposure is not calibrated, so visible dots do not imply naked-eye visibility. Red eclipse markers are diagnostic, not reflected light.</p>
+      <p>The clock starts at the device's current UTC time; the year is kept internally for leap years but not displayed. Station time is local mean solar time (UTC plus longitude divided by 15° per hour), not civil time: time zones, daylight saving and the equation of time are not included. Earth rotates once per mean solar day relative to the Sun. Solar declination uses an approximate annual formula for the simulated UTC date and updates at UTC midnight; the date control changes that date while preserving the time of day. Warp is linear between −1× and 1× and logarithmic beyond.</p>
+      <p>Orbits are circular, with J2-derived Sun-synchronous inclinations and an approximate Sun direction driven by declination. Node spread is angular, not hours of local time. Earth and its shadow are spherical/cylindrical; penumbra, the Sun's finite disc, real panel optical properties, spacecraft attitude and mutual occultations are omitted. The shadow status is a conservative geometric check, not an eclipse count.</p>
+    </details>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // --- Physical Constants (Normalized: 1 unit = 1 Earth Radius) ---
+    const RE_KM = 6378.137;
+    const MU = 398600.4418; // km^3/s^2
+    const J2 = 1.08262668e-3;
+    const OMEGA_SUN = (2 * Math.PI) / (365.242189 * 86400); // rad/s (~0.9856 deg/day)
+    const DAY_MS = 86400 * 1000;
+
+    // --- Constellation Setup: 500 shells x 2,000 sats = 1,000,000 ---
+    const NUM_SHELLS = 500;
+    const SATS_PER_SHELL = 2000;
+    const TOTAL_SATS = NUM_SHELLS * SATS_PER_SHELL;
+    const SHELL_SPACING_KM = 1.0;
+
+    // --- Scene, Camera, Renderer ---
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 100);
+    camera.position.set(2.4, 1.6, 3.2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.minDistance = 1.15;
+    controls.maxDistance = 15.0;
+
+    // --- Starfield Background ---
+    const starGeo = new THREE.BufferGeometry();
+    const starPos = new Float32Array(3000 * 3);
+    for (let i = 0; i < 3000; i++) {
+      const r = 30 + Math.random() * 40;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPos[i * 3 + 1] = r * Math.cos(phi);
+      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    const starMat = new THREE.PointsMaterial({
+      color: 0x8899bb, size: 0.08, transparent: true, depthWrite: false
+    });
+    scene.add(new THREE.Points(starGeo, starMat));
+
+    // --- Earth Texture (Blue Marble, 4096x2048) ---
+    const earthTexture = new THREE.TextureLoader().load('./earth_land_ocean_8192.jpg');
+    // No colorSpace conversion: the custom ShaderMaterial writes gl_FragColor
+    // directly to the sRGB drawing buffer, so raw sRGB samples display correctly.
+    earthTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    earthTexture.wrapS = THREE.RepeatWrapping; // ground-cap UVs may span the seam
+
+    // --- Earth Sphere (Textured Day/Night Terminator Shader) ---
+    // Note: Three.js Y-up = Earth North Pole; X-Z = Equatorial Plane
+    const earthMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uSunDir: { value: new THREE.Vector3(1, 0, 0) },
+        uMap: { value: earthTexture }
+      },
+      vertexShader: `
+        varying vec3 vNormalWorld;
+        varying vec3 vPos;
+        void main() {
+          vPos = position;
+          vNormalWorld = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uSunDir;
+        uniform sampler2D uMap;
+        varying vec3 vNormalWorld;
+        varying vec3 vPos;
+        void main() {
+          float sunDot = dot(normalize(vNormalWorld), normalize(uSunDir));
+          float dayFactor = smoothstep(-0.04, 0.06, sunDot);
+
+          // Map lookup in object space so the texture rotates with the mesh.
+          // SphereGeometry convention: phi from atan2(z, -x) maps to u in [0,1).
+          vec2 uv = vec2(
+            fract(atan(vPos.z, -vPos.x) * 0.15915494),
+            0.5 + asin(clamp(vPos.y, -1.0, 1.0)) * 0.31830989
+          );
+          vec3 surface = texture2D(uMap, uv).rgb;
+
+          vec3 dayColor = surface;
+          vec3 nightColor = surface * 0.10 + vec3(0.004, 0.010, 0.025);
+
+          vec3 color = mix(nightColor, dayColor, dayFactor);
+          gl_FragColor = vec4(color, 1.0);
+        }
+      `
+    });
+    const earthMesh = new THREE.Mesh(new THREE.SphereGeometry(1.0, 64, 64), earthMat);
+    scene.add(earthMesh);
+
+    // --- Surface Station (clicked point on the globe; rotates with Earth) ---
+    const stationGroup = new THREE.Group();
+    stationGroup.visible = false;
+    earthMesh.add(stationGroup); // parented to Earth so its rotation carries the marker
+
+    const stationPin = new THREE.Mesh(
+      new THREE.SphereGeometry(0.007, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0x3fd070 })
+    );
+    stationGroup.add(stationPin);
+
+    const stationRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.010, 0.014, 32),
+      new THREE.MeshBasicMaterial({ color: 0x3fd070, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
+    );
+    stationGroup.add(stationRing);
+
+    // --- Local Ground Cap (visible only in ground view) ---
+    // The 64x64 globe mesh is too coarse underfoot; bake a true-sphere cap
+    // centered on the station so 500 m-altitude views see a correctly curved
+    // horizon. Planar disc -> curved onto the exact unit sphere in the shader.
+    const CAP_ARC_KM = 300; // cap half-width: horizon at 500 m is ~79 km away
+    const capArcRad = CAP_ARC_KM / RE_KM;
+    // Concentric rings are needed: a single triangle fan remains flat between
+    // its vertices even when the vertex shader projects them onto the sphere.
+    const capSegments = 128;
+    const capRings = 64;
+    const capPositions = [0, 0, 0];
+    const capIndices = [];
+    for (let ring = 1; ring <= capRings; ring++) {
+      const radius = Math.sin(capArcRad) * ring / capRings;
+      for (let segment = 0; segment < capSegments; segment++) {
+        const angle = 2 * Math.PI * segment / capSegments;
+        capPositions.push(radius * Math.cos(angle), radius * Math.sin(angle), 0);
+      }
+    }
+    for (let segment = 0; segment < capSegments; segment++) {
+      capIndices.push(0, 1 + segment, 1 + (segment + 1) % capSegments);
+    }
+    for (let ring = 1; ring < capRings; ring++) {
+      for (let segment = 0; segment < capSegments; segment++) {
+        const next = (segment + 1) % capSegments;
+        const inner = 1 + (ring - 1) * capSegments;
+        const outer = 1 + ring * capSegments;
+        capIndices.push(inner + segment, outer + segment, outer + next);
+        capIndices.push(inner + segment, outer + next, inner + next);
+      }
+    }
+    const capGeo = new THREE.BufferGeometry();
+    capGeo.setAttribute('position', new THREE.Float32BufferAttribute(capPositions, 3));
+    capGeo.setIndex(capIndices);
+    const capMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uCapCenter: { value: new THREE.Vector3(1, 0, 0) },
+        uNorth: { value: new THREE.Vector3(0, 1, 0) },
+        uEast: { value: new THREE.Vector3(0, 0, 1) },
+        uSunDir: { value: new THREE.Vector3(1, 0, 0) },
+        uMap: { value: earthTexture },
+        uRotY: { value: 0 } // earthMesh.rotation.y: world -> Earth-fixed frame
+      },
+      vertexShader: `
+        uniform vec3 uCapCenter;
+        uniform vec3 uNorth;
+        uniform vec3 uEast;
+        varying vec3 vSpherePos;
+        void main() {
+          vec3 apex = uCapCenter * cos(${capArcRad.toFixed(9)});
+          vec3 planar = apex + uEast * position.x + uNorth * position.y;
+          vSpherePos = normalize(planar);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(vSpherePos, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMap;
+        uniform vec3 uSunDir;
+        uniform float uRotY;
+        varying vec3 vSpherePos;
+        void main() {
+          vec3 p = normalize(vSpherePos); // re-normalize interpolated positions
+          // World -> Earth-fixed (object) frame so the ground texture rotates
+          // WITH the planet instead of sliding beneath the camera. Applies the
+          // inverse of earthMesh's Y rotation, keeping the cap's UVs identical
+          // to the globe's object-space vPos UVs.
+          float c = cos(uRotY);
+          float s = sin(uRotY);
+          vec3 obj = vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
+          vec2 uv = vec2(
+            fract(atan(obj.z, -obj.x) * 0.15915494),
+            0.5 + asin(clamp(obj.y, -1.0, 1.0)) * 0.31830989
+          );
+          // Texture with same day/night shading as the orbit-view globe
+          // (lighting stays in world space: the Sun doesn't co-rotate).
+          vec3 surface = texture2D(uMap, uv).rgb;
+          float sunDot = dot(p, normalize(uSunDir));
+          float dayFactor = smoothstep(-0.04, 0.06, sunDot);
+          vec3 color = surface * mix(0.10, 1.0, dayFactor) + vec3(0.004, 0.010, 0.025);
+          gl_FragColor = vec4(color, 1.0);
+        }
+      `
+    });
+    const groundCap = new THREE.Mesh(capGeo, capMat);
+    groundCap.visible = false;
+    groundCap.frustumCulled = false;
+    scene.add(groundCap);
+
+    // The ground sky is a view-dependent approximation, not a scattering solver.
+    const skyMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uSunDir: earthMat.uniforms.uSunDir,
+        uUp: { value: new THREE.Vector3(0, 1, 0) }
+      },
+      side: THREE.BackSide,
+      depthWrite: false,
+      depthTest: false,
+      vertexShader: `
+        varying vec3 vSkyDir;
+        void main() {
+          vSkyDir = mat3(modelMatrix) * position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uSunDir;
+        uniform vec3 uUp;
+        varying vec3 vSkyDir;
+        void main() {
+          vec3 ray = normalize(vSkyDir);
+          float elevation = clamp(dot(ray, uUp), 0.0, 1.0);
+          float sunElevation = dot(uSunDir, uUp);
+          float daylight = smoothstep(-0.20, 0.10, sunElevation);
+          float twilight = smoothstep(-0.31, -0.02, sunElevation)
+            * (1.0 - smoothstep(0.05, 0.20, sunElevation));
+          float horizon = pow(1.0 - elevation, 2.5);
+          float sunward = pow(max(dot(ray, uSunDir), 0.0), 3.0);
+
+          vec3 nightSky = vec3(0.002, 0.004, 0.012);
+          vec3 daySky = mix(vec3(0.15, 0.35, 0.67), vec3(0.52, 0.70, 0.87), horizon);
+          vec3 sky = mix(nightSky, daySky, daylight);
+          sky += twilight * vec3(0.035, 0.018, 0.055) * (1.0 - horizon * 0.5);
+          sky += twilight * horizon * (0.16 + 0.84 * sunward) * vec3(0.55, 0.16, 0.035);
+          gl_FragColor = vec4(sky, 1.0);
+        }
+      `
+    });
+    const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(80, 48, 24), skyMat);
+    skyMesh.visible = false;
+    skyMesh.frustumCulled = false;
+    skyMesh.renderOrder = -1;
+    scene.add(skyMesh);
+
+    // A thin illuminated limb is visible outside the globe in space view.
+    const atmosphereMat = new THREE.ShaderMaterial({
+      uniforms: { uSunDir: earthMat.uniforms.uSunDir },
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+        void main() {
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          vWorldPos = worldPos.xyz;
+          vNormal = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * worldPos;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uSunDir;
+        varying vec3 vWorldPos;
+        varying vec3 vNormal;
+        void main() {
+          vec3 normal = normalize(vNormal);
+          vec3 viewDir = normalize(cameraPosition - vWorldPos);
+          float limb = pow(1.0 - max(dot(normal, viewDir), 0.0), 2.0);
+          float sunHeight = dot(normal, uSunDir);
+          float day = smoothstep(-0.15, 0.18, sunHeight);
+          float twilight = exp(-pow(sunHeight / 0.16, 2.0));
+          vec3 color = mix(vec3(0.18, 0.48, 0.95), vec3(1.0, 0.36, 0.12), twilight * 0.65);
+          float alpha = limb * (0.015 + 0.55 * day + 0.25 * twilight);
+          gl_FragColor = vec4(color, alpha);
+        }
+      `
+    });
+    const atmosphereMesh = new THREE.Mesh(new THREE.SphereGeometry(1.014, 128, 64), atmosphereMat);
+    scene.add(atmosphereMesh);
+
+    // --- Sun Billboard ---
+    // Core disc ~2 deg apparent (exaggerated ~4x for screen visibility), glow padded around it
+    const sunCoreRad = 0.0175; // rad; quad half-angle = 2.4x this
+    const sunDistance = 60.0;
+    const sunSize = 2 * sunDistance * Math.tan(sunCoreRad * 2.4);
+    const sunMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {},
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vUv;
+        void main() {
+          float d = length(vUv - 0.5) * 2.0; // 0 at center, 1 at quad edge (= 2.4x core angle)
+          float core = 1.0 - smoothstep(0.40, 0.43, d);
+          float glow = exp(-pow(d * 1.35, 3.0)) * 0.30;
+          float a = core + glow * (1.0 - core);
+          if (a < 0.004) discard;
+          vec3 col = mix(vec3(1.0, 0.92, 0.70), vec3(1.0, 1.0, 0.98), core);
+          gl_FragColor = vec4(col * a, a);
+        }
+      `
+    });
+    const sunMesh = new THREE.Mesh(new THREE.PlaneGeometry(sunSize, sunSize), sunMat);
+    sunMesh.position.set(60, 0, 0); // default +X; kept in sync with uSunDir
+    sunMesh.frustumCulled = false; // quad is tiny; never let board-phase culling hide it
+    scene.add(sunMesh);
+
+    // --- 1,000,000 Satellite GPU Buffers ---
+    const geometry = new THREE.BufferGeometry();
+    const positions = new Float32Array(TOTAL_SATS * 3); // Required bounding box placeholder
+    const aShellIndex = new Float32Array(TOTAL_SATS);
+    const aPhase0 = new Float32Array(TOTAL_SATS);
+    const aRaanOffset = new Float32Array(TOTAL_SATS);
+
+    let idx = 0;
+    for (let s = 0; s < NUM_SHELLS; s++) {
+      // Golden-ratio phase stagger between shells prevents artificial radial spokes
+      const shellStagger = (s * 2.39996323) % (Math.PI * 2);
+      for (let k = 0; k < SATS_PER_SHELL; k++) {
+        aShellIndex[idx] = s;
+        aPhase0[idx] = (k / SATS_PER_SHELL) * Math.PI * 2 + shellStagger;
+        // Deterministic pseudo-random offset in [-1, 1] for LTAN fanning
+        const hash = Math.sin(idx * 12.9898) * 43758.5453;
+        aRaanOffset[idx] = (hash - Math.floor(hash)) * 2.0 - 1.0;
+        idx++;
+      }
+    }
+
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('aShellIndex', new THREE.BufferAttribute(aShellIndex, 1));
+    geometry.setAttribute('aPhase0', new THREE.BufferAttribute(aPhase0, 1));
+    geometry.setAttribute('aRaanOffset', new THREE.BufferAttribute(aRaanOffset, 1));
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 3.0);
+
+    // Keep each shell's phase bounded before converting it to GPU float precision.
+    const orbitPhases = new Float32Array(NUM_SHELLS);
+    const orbitPhaseTexture = new THREE.DataTexture(
+      orbitPhases, NUM_SHELLS, 1, THREE.RedFormat, THREE.FloatType
+    );
+    orbitPhaseTexture.minFilter = THREE.NearestFilter;
+    orbitPhaseTexture.magFilter = THREE.NearestFilter;
+    orbitPhaseTexture.needsUpdate = true;
+
+    const satUniforms = {
+      uOrbitPhases: { value: orbitPhaseTexture },
+      uBaseAltKm: { value: 1450.0 },
+      uShellStepKm: { value: SHELL_SPACING_KM },
+      uLtanSpreadRad: { value: 0.0 },
+      uSunDir: { value: new THREE.Vector3(1, 0, 0) },
+      uPixelRatio: { value: renderer.getPixelRatio() },
+      uPointScale: { value: 1.0 },
+      uCamPos: { value: new THREE.Vector3() },
+      uShowEclipsed: { value: false },
+      uGroundView: { value: false },
+      uObserverUp: skyMat.uniforms.uUp,
+      uSkyVisibility: { value: 1 }
+    };
+
+    const satMaterial = new THREE.ShaderMaterial({
+      uniforms: satUniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        attribute float aShellIndex;
+        attribute float aPhase0;
+        attribute float aRaanOffset;
+
+        uniform sampler2D uOrbitPhases;
+        uniform float uBaseAltKm;
+        uniform float uShellStepKm;
+        uniform float uLtanSpreadRad;
+        uniform vec3 uSunDir;
+        uniform float uPixelRatio;
+        uniform float uPointScale;
+        uniform vec3 uCamPos;
+
+        varying float vEclipsed;
+        varying vec3 vWorldPos;
+
+        const float RE_KM = 6378.137;
+        const float MU = 398600.4418;
+        const float J2 = 1.08262668e-3;
+        const float OMEGA_SUN = ${OMEGA_SUN.toExponential(10)};
+
+        void main() {
+          float altKm = uBaseAltKm + aShellIndex * uShellStepKm;
+          float aKm = RE_KM + altKm;
+          float rNorm = aKm / RE_KM;
+
+          // Mean motion (rad/s)
+          float n = sqrt(MU / (aKm * aKm * aKm));
+
+          // Exact Sun-synchronous inclination for this altitude shell
+          float cosI = -OMEGA_SUN / (1.5 * J2 * n * pow(RE_KM / aKm, 2.0));
+          cosI = clamp(cosI, -0.9999, 0.9999);
+          float inc = acos(cosI);
+
+          // Orbital angle
+          float phase = texture2D(uOrbitPhases, vec2((aShellIndex + 0.5) / ${NUM_SHELLS.toFixed(1)}, 0.5)).r;
+          float theta = aPhase0 + phase;
+          float xOrb = rNorm * cos(theta);
+          float yOrb = rNorm * sin(theta);
+
+          // Dawn-dusk RAAN: 90 deg from Sun's equatorial projection (+X is vernal/sun baseline)
+          float sunLon = atan(uSunDir.z, uSunDir.x);
+          float raan = sunLon + 1.57079632679 + aRaanOffset * uLtanSpreadRad;
+
+          // Transform orbital plane -> Three.js Y-up Equatorial coordinates
+          float ci = cos(inc), si = sin(inc);
+          float co = cos(raan), so = sin(raan);
+
+          vec3 posWorld = vec3(
+            co * xOrb - so * ci * yOrb,
+            si * yOrb,
+            so * xOrb + co * ci * yOrb
+          );
+
+          // A segment/sphere test also hides satellites below the ground-view
+          // horizon, where the small local ground cap cannot occlude them.
+          vec3 toSat = posWorld - uCamPos;
+          float distanceToSat = length(toSat);
+          vec3 ray = toSat / distanceToSat;
+          float b = dot(uCamPos, ray);
+          float discriminant = b * b - (dot(uCamPos, uCamPos) - 1.0);
+          if (discriminant >= 0.0) {
+            float hitDistance = -b - sqrt(discriminant);
+            if (hitDistance > 0.0 && hitDistance < distanceToSat) {
+              gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+              gl_PointSize = 1.0;
+              return;
+            }
+          }
+
+          // Cylindrical Earth shadow test
+          float proj = dot(posWorld, normalize(uSunDir));
+          vec3 perp = posWorld - proj * normalize(uSunDir);
+          vEclipsed = (proj < 0.0 && length(perp) < 1.0) ? 1.0 : 0.0;
+
+          vWorldPos = posWorld;
+
+          vec4 mvPosition = modelViewMatrix * vec4(posWorld, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+          gl_PointSize = clamp(1.5 * uPixelRatio * uPointScale, 1.0, 4.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vEclipsed;
+        varying vec3 vWorldPos;
+
+        uniform vec3 uCamPos;
+        uniform vec3 uSunDir;
+        uniform bool uShowEclipsed;
+        uniform bool uGroundView;
+        uniform vec3 uObserverUp;
+        uniform float uSkyVisibility;
+
+        void main() {
+          // Circular soft point sprite
+          vec2 c = gl_PointCoord - 0.5;
+          if (dot(c, c) > 0.25) discard;
+          if (vEclipsed > 0.5) {
+            if (!uShowEclipsed) discard;
+            gl_FragColor = vec4(1.0, 0.0, 0.0, 0.5);
+            return;
+          }
+
+          vec3 toCam = uCamPos - vWorldPos;
+          float rangeM = length(toCam) * 6378137.0;
+          float mu = max(dot(normalize(toCam), normalize(uSunDir)), 0.0);
+
+          // A Sun-normal panel reflects toward the Sun. The lobe is normalized
+          // over the projected hemisphere and has a 1-degree half-width.
+          const float k = ${(Math.LN2 / (1 - Math.cos(Math.PI / 180))).toFixed(8)};
+          float flare = exp(k * (mu - 1.0));
+          float lobeNorm = 6.28318530718 * (k - 1.0 + exp(-k)) / (k * k);
+          float brdf = 0.10 / 3.14159265359 + 0.05 * flare / lobeNorm;
+          float fluxRatio = 100.0 * mu * brdf / (rangeM * rangeM);
+          // Relative exposure: 20% intensity at apparent magnitude +6,
+          // assuming solar apparent magnitude -26.74. Not a sky model.
+          float signal = fluxRatio / 8.016e-14 * 0.2;
+          if (uGroundView) {
+            float sinElevation = clamp(dot(normalize(vWorldPos - uCamPos), uObserverUp), -1.0, 1.0);
+            float elevationDeg = max(degrees(asin(sinElevation)), 0.0);
+            float airMass = 1.0 / (max(sinElevation, 0.0)
+              + 0.50572 * pow(elevationDeg + 6.07995, -1.6364));
+            signal *= exp(-0.15 * airMass) * uSkyVisibility;
+          }
+          float brightness = clamp(signal, 0.0, 1.0);
+          gl_FragColor = vec4(vec3(1.0), brightness);
+        }
+      `
+    });
+
+    const satPoints = new THREE.Points(geometry, satMaterial);
+    scene.add(satPoints);
+
+    // --- UI Controls & Live Physics Readout ---
+    const hudContent = document.getElementById('hud-content');
+    const hudToggle = document.getElementById('hud-toggle');
+    hudToggle.addEventListener('click', () => {
+      hudContent.hidden = !hudContent.hidden;
+      hudToggle.setAttribute('aria-expanded', String(!hudContent.hidden));
+      hudToggle.setAttribute('aria-label', hudContent.hidden ? 'Expand settings' : 'Collapse settings');
+      hudToggle.textContent = hudContent.hidden ? 'Show' : 'Hide';
+    });
+    const altSlider = document.getElementById('alt-slider');
+    const dateSlider = document.getElementById('date-slider');
+    const ltanSlider = document.getElementById('ltan-slider');
+    const speedSlider = document.getElementById('speed-slider');
+    const eclipseToggle = document.getElementById('eclipse-toggle');
+    const fovSlider = document.getElementById('fov-slider');
+    const fovLabel = document.getElementById('fov-label');
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const startTimeMs = Date.now();
+    let elapsedSeconds = 0;
+    let solarDeclinationDeg = 0;
+    let lastDateKey = '';
+
+    function calendarDay(date) {
+      const year = date.getUTCFullYear();
+      const start = new Date(date.getTime());
+      start.setUTCFullYear(year, 0, 1);
+      start.setUTCHours(0, 0, 0, 0);
+      const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+      return {
+        day: Math.floor((date.getTime() - start.getTime()) / DAY_MS) + 1,
+        daysInYear: leap ? 366 : 365
+      };
+    }
+
+    function formatClock(date) {
+      const pad = (value) => String(value).padStart(2, '0');
+      return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
+    }
+
+    // NOAA's fractional-year approximation, evaluated at UTC noon for each date.
+    function solarDeclination(day, daysInYear) {
+      const gamma = 2 * Math.PI * (day - 1) / daysInYear;
+      const radians = 0.006918 - 0.399912 * Math.cos(gamma) + 0.070257 * Math.sin(gamma)
+        - 0.006758 * Math.cos(2 * gamma) + 0.000907 * Math.sin(2 * gamma)
+        - 0.002697 * Math.cos(3 * gamma) + 0.00148 * Math.sin(3 * gamma);
+      return THREE.MathUtils.radToDeg(radians);
+    }
+
+    dateSlider.addEventListener('input', () => {
+      const current = new Date(startTimeMs + elapsedSeconds * 1000);
+      elapsedSeconds += (Number(dateSlider.value) - calendarDay(current).day) * DAY_MS / 1000;
+    });
+
+    function speedFromSlider(value) {
+      const magnitude = Math.abs(value);
+      return Math.sign(value) * (magnitude <= 100
+        ? magnitude / 100
+        : Math.pow(10, (magnitude - 100) / 100));
+    }
+
+    let timeWarp = speedFromSlider(Number(speedSlider.value));
+    function updateSpeed() {
+      timeWarp = speedFromSlider(Number(speedSlider.value));
+      const display = timeWarp.toLocaleString(undefined, { maximumFractionDigits: 2 });
+      document.getElementById('speed-label').textContent = `${display}×`;
+      speedSlider.setAttribute('aria-valuetext', `${display} times`);
+    }
+    speedSlider.addEventListener('input', updateSpeed);
+    updateSpeed();
+
+    function calcSsoInclinationDeg(altKm) {
+      const a = RE_KM + altKm;
+      const n = Math.sqrt(MU / (a * a * a));
+      const cosI = -OMEGA_SUN / (1.5 * J2 * n * Math.pow(RE_KM / a, 2));
+      return (Math.acos(Math.max(-1, Math.min(1, cosI))) * 180) / Math.PI;
+    }
+
+    function updateEnvironment() {
+      const baseAlt = parseFloat(altSlider.value);
+      const declDeg = solarDeclinationDeg;
+      const ltanDeg = parseFloat(ltanSlider.value);
+
+      document.getElementById('alt-label').textContent = `${baseAlt.toLocaleString()} km`;
+      document.getElementById('declination-label').textContent =
+        `${declDeg >= 0 ? '+' : ''}${declDeg.toFixed(2)}°`;
+      document.getElementById('ltan-label').textContent = `±${ltanDeg.toFixed(1)}°`;
+      const incMin = calcSsoInclinationDeg(baseAlt);
+      const incMax = calcSsoInclinationDeg(baseAlt + (NUM_SHELLS - 1) * SHELL_SPACING_KM);
+      document.getElementById('inc-val').textContent = `${incMin.toFixed(2)}° – ${incMax.toFixed(2)}°`;
+
+      // Update Sun vector from seasonal declination
+      const declRad = (declDeg * Math.PI) / 180;
+      const sunDir = new THREE.Vector3(Math.cos(declRad), Math.sin(declRad), 0).normalize();
+
+      earthMat.uniforms.uSunDir.value.copy(sunDir);
+      satUniforms.uSunDir.value.copy(sunDir);
+      satUniforms.uBaseAltKm.value = baseAlt;
+      satUniforms.uLtanSpreadRad.value = (ltanDeg * Math.PI) / 180;
+
+      // Keep the Sun billboard on the inertial sun direction
+      sunMesh.position.copy(sunDir).multiplyScalar(60.0);
+
+      // Check every shell against the entire continuous node-spread range.
+      // The plane/Sun dot product varies linearly with cos(node offset).
+      const spread = THREE.MathUtils.degToRad(ltanDeg);
+      let eclipsePossible = false;
+      for (let shell = 0; shell < NUM_SHELLS; shell++) {
+        const altitude = baseAlt + shell * SHELL_SPACING_KM;
+        const inclination = THREE.MathUtils.degToRad(calcSsoInclinationDeg(altitude));
+        const a = Math.sin(inclination) * Math.cos(declRad);
+        const b = Math.cos(inclination) * Math.sin(declRad);
+        const dotAtEdge = a * Math.cos(spread) + b;
+        const dotAtCenter = a + b;
+        const minAbsDot = dotAtEdge * dotAtCenter <= 0
+          ? 0
+          : Math.min(Math.abs(dotAtEdge), Math.abs(dotAtCenter));
+        const radius = 1 + altitude / RE_KM;
+        if (minAbsDot < Math.sqrt(1 - 1 / (radius * radius))) {
+          eclipsePossible = true;
+          break;
+        }
+      }
+      const statusEl = document.getElementById('shadow-status');
+      statusEl.textContent = eclipsePossible ? 'Eclipses possible' : 'No eclipses possible';
+      statusEl.className = `stat-val ${eclipsePossible ? 'warn' : 'ok'}`;
+    }
+
+    [altSlider, ltanSlider].forEach((el) =>
+      el.addEventListener('input', updateEnvironment)
+    );
+
+    function syncSimulationDate(date) {
+      const dateKey = `${date.getUTCFullYear()}-${date.getUTCMonth()}-${date.getUTCDate()}`;
+      if (dateKey === lastDateKey) return;
+      lastDateKey = dateKey;
+      const { day, daysInYear } = calendarDay(date);
+      solarDeclinationDeg = solarDeclination(day, daysInYear);
+      dateSlider.max = String(daysInYear);
+      dateSlider.value = String(day);
+      const dateText = `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
+      document.getElementById('date-label').textContent = dateText;
+      dateSlider.setAttribute('aria-valuetext', dateText);
+      updateEnvironment();
+    }
+    syncSimulationDate(new Date(startTimeMs));
+
+    // --- Surface Station: click-to-place + ground view ---
+    const surfaceToggle = document.getElementById('surface-toggle');
+    const stationLabel = document.getElementById('station-label');
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    let dragging = false;
+    let groundView = false;
+    let stationPlaced = false;
+    eclipseToggle.addEventListener('change', () => {
+      satUniforms.uShowEclipsed.value = eclipseToggle.checked;
+    });
+    function longitudeDeg(localPos) {
+      const textureAngle = (Math.atan2(localPos.z, -localPos.x) * 180) / Math.PI;
+      return (textureAngle < 0 ? textureAngle + 360 : textureAngle) - 180;
+    }
+
+    function formatLatLon(localPos) {
+      const lat = (Math.asin(THREE.MathUtils.clamp(localPos.y, -1, 1)) * 180) / Math.PI;
+      const lon = longitudeDeg(localPos);
+      const latStr = `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'}`;
+      const lonStr = `${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`;
+      return `${latStr} ${lonStr}`;
+    }
+
+    function placeStation(clientX, clientY) {
+      const rect = container.getBoundingClientRect();
+      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hit = raycaster.intersectObject(earthMesh, false)[0];
+      if (!hit) return;
+
+      // Local (Earth-fixed) position: survives Earth's rotation because the
+      // marker is parented to the mesh.
+      const localPos = earthMesh.worldToLocal(hit.point.clone()).normalize();
+      stationGroup.position.copy(localPos);
+      stationGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), localPos);
+      stationGroup.visible = true;
+      stationPlaced = true;
+      surfaceToggle.disabled = false;
+      stationLabel.textContent = formatLatLon(localPos);
+    }
+
+    function enterGroundView() {
+      // Save the orbit pose so we can restore it on exit
+      orbitCamPos.copy(camera.position);
+      orbitTarget.copy(controls.target);
+      orbitFov = camera.fov;
+      groundView = true;
+      controls.enabled = false;
+      fovSlider.disabled = false;
+      fovSlider.value = String(groundFov); // restore the user's last ground FOV
+      fovLabel.textContent = `${groundFov}°`;
+      camera.near = 0.00002; // ~130 m: keeps the ground visible from 500 m AGL
+      camera.fov = groundFov;
+      camera.updateProjectionMatrix();
+      groundYaw = groundYawTarget = 0;
+      groundPitch = groundPitchTarget = MAX_GROUND_PITCH;
+      document.getElementById('crosshair').style.display = 'block';
+      satUniforms.uPointScale.value = 2.0; // larger points for the ground view
+    }
+
+    function exitGroundView() {
+      groundFov = parseFloat(fovSlider.value); // remember the ground FOV choice
+      groundView = false;
+      lookDragging = false;
+      controls.enabled = true;
+      fovSlider.disabled = true;
+      camera.near = 0.01; // restore orbit-view near plane
+      camera.fov = orbitFov;
+      camera.updateProjectionMatrix();
+      fovSlider.value = String(orbitFov);
+      fovLabel.textContent = `${orbitFov}°`;
+      document.getElementById('crosshair').style.display = 'none';
+      satUniforms.uPointScale.value = 1.0;
+      // Restore the saved orbit pose
+      camera.position.copy(orbitCamPos);
+      camera.up.set(0, 1, 0);
+      controls.target.copy(orbitTarget);
+      controls.update();
+    }
+
+    surfaceToggle.addEventListener('change', () => {
+      if (surfaceToggle.checked) enterGroundView();
+      else exitGroundView();
+    });
+
+    // FOV: adjustable only in ground view (the orbit view keeps its own FOV)
+    let orbitFov = camera.fov;
+    let groundFov = 90;
+    const MAX_GROUND_PITCH = 89.5;
+    let groundYaw = 0;
+    let groundYawTarget = 0;
+    let groundPitch = MAX_GROUND_PITCH;
+    let groundPitchTarget = MAX_GROUND_PITCH;
+    let lookDragging = false;
+    let lookLastX = 0;
+    let lookLastY = 0;
+    fovSlider.addEventListener('input', () => {
+      fovLabel.textContent = `${fovSlider.value}°`;
+      if (groundView) {
+        camera.fov = parseFloat(fovSlider.value);
+        camera.updateProjectionMatrix();
+      }
+    });
+
+    container.addEventListener('pointerdown', (e) => {
+      if (e.button === 0) dragging = false;
+    });
+    container.addEventListener('pointermove', () => { dragging = true; });
+    container.addEventListener('pointerup', (e) => {
+      if (e.button !== 0 || dragging || groundView) return;
+      placeStation(e.clientX, e.clientY);
+    });
+
+    // Yaw around local vertical; pitch without rolling the horizon.
+    container.addEventListener('pointerdown', (e) => {
+      if (groundView && e.button === 0) {
+        lookDragging = true;
+        lookLastX = e.clientX;
+        lookLastY = e.clientY;
+      }
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!lookDragging) return;
+      const dx = e.clientX - lookLastX;
+      const dy = e.clientY - lookLastY;
+      lookLastX = e.clientX;
+      lookLastY = e.clientY;
+      groundYawTarget += dx * 0.15;
+      groundPitchTarget = THREE.MathUtils.clamp(
+        groundPitchTarget - dy * 0.15, -MAX_GROUND_PITCH, MAX_GROUND_PITCH
+      );
+    });
+    window.addEventListener('pointerup', () => { lookDragging = false; });
+    window.addEventListener('pointercancel', () => { lookDragging = false; });
+
+    const orbitCamPos = new THREE.Vector3();
+    const orbitTarget = new THREE.Vector3();
+    const sunDirWorld = new THREE.Vector3(1, 0, 0);
+    const sunElEl = document.getElementById('sun-el');
+    const utcTimeEl = document.getElementById('utc-time');
+    const stationTimeEl = document.getElementById('station-time');
+
+    // --- Animation Loop ---
+    let lastPhaseTime = NaN;
+    let lastPhaseAltitude = NaN;
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = (now - lastTime) / 1000;
+      lastTime = now;
+
+      elapsedSeconds += dt * timeWarp;
+      const simTimeMs = startTimeMs + elapsedSeconds * 1000;
+      const simDate = new Date(simTimeMs);
+      syncSimulationDate(simDate);
+      const dayFraction = ((simTimeMs % DAY_MS) + DAY_MS) % DAY_MS / DAY_MS;
+      earthMesh.rotation.y = (dayFraction - 0.5) * 2 * Math.PI;
+      const utcText = formatClock(simDate);
+      if (utcTimeEl.textContent !== utcText) utcTimeEl.textContent = utcText;
+
+      const baseAltitude = satUniforms.uBaseAltKm.value;
+      if (elapsedSeconds !== lastPhaseTime || baseAltitude !== lastPhaseAltitude) {
+        for (let shell = 0; shell < NUM_SHELLS; shell++) {
+          const radius = RE_KM + baseAltitude + shell * SHELL_SPACING_KM;
+          const meanMotion = Math.sqrt(MU / (radius * radius * radius));
+          const period = 2 * Math.PI / meanMotion;
+          orbitPhases[shell] = meanMotion * (elapsedSeconds % period);
+        }
+        orbitPhaseTexture.needsUpdate = true;
+        lastPhaseTime = elapsedSeconds;
+        lastPhaseAltitude = baseAltitude;
+      }
+
+      sunDirWorld.copy(satUniforms.uSunDir.value);
+      let surfaceNormal;
+      if (stationPlaced) {
+        const solarOffsetMs = longitudeDeg(stationGroup.position) / 360 * DAY_MS;
+        const stationText = formatClock(new Date(simTimeMs + solarOffsetMs));
+        if (stationTimeEl.textContent !== stationText) stationTimeEl.textContent = stationText;
+        surfaceNormal = stationGroup.position.clone().applyEuler(earthMesh.rotation).normalize();
+        const sunEl = THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(sunDirWorld.dot(surfaceNormal), -1, 1)));
+        sunElEl.textContent = `${sunEl >= 0 ? '+' : ''}${sunEl.toFixed(1)}° elevation`;
+        sunElEl.style.color = sunEl > 0 ? '#f8e71c' : '#8b949e';
+      }
+
+      if (groundView) {
+        const lookEase = 1 - Math.exp(-dt * 10);
+        groundYaw += (groundYawTarget - groundYaw) * lookEase;
+        groundPitch += (groundPitchTarget - groundPitch) * lookEase;
+
+        // Observer at 500 m above the station site, co-rotating with the Earth.
+        // Stable sky orientation basis: local north/east from world north projected
+        // onto the tangent plane (avoids lookAt degeneracy at the zenith).
+        const localNorth = new THREE.Vector3(0, 1, 0)
+          .sub(surfaceNormal.clone().multiplyScalar(surfaceNormal.y))
+          .normalize();
+        if (!isFinite(localNorth.x) || localNorth.lengthSq() < 1e-6) localNorth.set(1, 0, 0);
+        const localEast = new THREE.Vector3().crossVectors(localNorth, surfaceNormal).normalize();
+
+        camera.position.copy(surfaceNormal).multiplyScalar(1 + 0.5 / RE_KM); // 500 m AGL
+        const yaw = THREE.MathUtils.degToRad(groundYaw);
+        const pitch = THREE.MathUtils.degToRad(groundPitch);
+        const lookDir = new THREE.Vector3()
+          .copy(localNorth).multiplyScalar(Math.cos(yaw) * Math.cos(pitch))
+          .addScaledVector(localEast, Math.sin(yaw) * Math.cos(pitch))
+          .addScaledVector(surfaceNormal, Math.sin(pitch));
+        camera.up.copy(surfaceNormal);
+        camera.lookAt(camera.position.clone().add(lookDir));
+        skyMesh.position.copy(camera.position);
+        skyMesh.visible = true;
+        skyMat.uniforms.uUp.value.copy(surfaceNormal);
+        atmosphereMesh.visible = false;
+        const sunHeight = sunDirWorld.dot(surfaceNormal);
+        starMat.opacity = 1 - THREE.MathUtils.smoothstep(
+          sunHeight, Math.sin(THREE.MathUtils.degToRad(-18)), Math.sin(THREE.MathUtils.degToRad(-4))
+        );
+        satUniforms.uSkyVisibility.value = 1 - 0.999 * THREE.MathUtils.smoothstep(
+          sunHeight, Math.sin(THREE.MathUtils.degToRad(-12)), Math.sin(THREE.MathUtils.degToRad(1))
+        );
+
+        // Swap in the local ground cap (true-sphere surface around the station)
+        capMat.uniforms.uCapCenter.value.copy(surfaceNormal);
+        capMat.uniforms.uNorth.value.copy(localNorth);
+        capMat.uniforms.uEast.value.copy(localEast);
+        capMat.uniforms.uSunDir.value.copy(satUniforms.uSunDir.value);
+        capMat.uniforms.uRotY.value = earthMesh.rotation.y;
+        groundCap.visible = true;
+        earthMesh.visible = false; // its coarse far-side mesh would poke through the cap
+        stationGroup.visible = false; // 45 km pin is absurd at eye level
+
+        // Billboard the Sun toward the camera (camera roll changes in this mode)
+        sunMesh.quaternion.copy(camera.quaternion);
+        const observerRadius = camera.position.length();
+        const horizon = -Math.sqrt(1 - 1 / (observerRadius * observerRadius));
+        sunMesh.visible = sunDirWorld.dot(surfaceNormal) >= horizon;
+        document.getElementById('crosshair').style.display =
+          lookDir.dot(surfaceNormal) > Math.sin(THREE.MathUtils.degToRad(75)) ? 'block' : 'none';
+      } else {
+        controls.update();
+        skyMesh.visible = false;
+        atmosphereMesh.visible = true;
+        starMat.opacity = 1;
+        satUniforms.uSkyVisibility.value = 1;
+        sunMesh.quaternion.copy(camera.quaternion);
+        sunMesh.visible = true;
+        groundCap.visible = false;
+        earthMesh.visible = true;
+        stationGroup.visible = stationPlaced;
+      }
+
+      // Camera world position for the mirror-flare specular term
+      satUniforms.uCamPos.value.copy(camera.position);
+      satUniforms.uGroundView.value = groundView;
+
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
