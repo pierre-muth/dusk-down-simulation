@@ -161,19 +161,43 @@
     <div class="stat-row"><span>Station solar time:</span><span class="stat-val" id="station-time">— select a station —</span></div>
     <hr />
     <div class="stat-row"><span>Satellites Rendered:</span><span class="stat-val">1,000,000</span></div>
-    <div class="stat-row"><span>Shells (1 km step):</span><span class="stat-val">500 (2,000/shell)</span></div>
-    <div class="stat-row"><span>Eccentricity (e):</span><span class="stat-val">0.0000 (Circular)</span></div>
     <div class="stat-row"><span>Inclination (SSO):</span><span class="stat-val" id="inc-val">101.67° – 104.58°</span></div>
+    <div class="stat-row"><span>Keplerian period:</span><span class="stat-val" id="period-val">—</span></div>
+    <div class="stat-row"><span>Apogee altitudes:</span><span class="stat-val" id="apogee-val">—</span></div>
     <div class="stat-row"><span>Shadow Status:</span><span class="stat-val" id="shadow-status">Calculating…</span></div>
 
     <hr />
 
     <label>
       <div class="control-header">
-        <span>Base Altitude</span>
+        <span>Base Perigee Altitude</span>
         <span id="alt-label">1,450 km</span>
       </div>
       <input type="range" id="alt-slider" min="500" max="2000" step="10" value="1450" />
+    </label>
+
+    <label>
+      <div class="control-header">
+        <span>Shell Count</span>
+        <span id="shell-count-label">500</span>
+      </div>
+      <input type="range" id="shell-count-slider" min="1" max="500" step="1" value="500" />
+    </label>
+
+    <label>
+      <div class="control-header">
+        <span>Perigee Spacing</span>
+        <span id="shell-step-label">1 km</span>
+      </div>
+      <input type="range" id="shell-step-slider" min="0" max="5" step="0.1" value="1" />
+    </label>
+
+    <label>
+      <div class="control-header">
+        <span>Eccentricity</span>
+        <span id="eccentricity-label">0.000</span>
+      </div>
+      <input type="range" id="eccentricity-slider" min="0" max="0.1" step="0.001" value="0" />
     </label>
 
     <label>
@@ -249,7 +273,9 @@
       <p>Each point represents a 10 × 10 m Sun-facing panel. Its front reflects 10% diffusely and 5% in an energy-normalized glint lobe with a 1° half-width at half maximum; its back is dark. A flat mirror's glint points back toward the Sun, so it peaks when the observer is in that direction from the satellite.</p>
       <p>Brightness includes projected area, inverse-square distance and Earth eclipse. The atmosphere is an approximate clear-sky model: blue daylight, sunward twilight colours, a space-view limb, and simplified ground-view extinction and sky contrast. It omits clouds, weather and detailed scattering; pixel exposure is not calibrated, so visible dots do not imply naked-eye visibility. Red eclipse markers are diagnostic, not reflected light.</p>
       <p>The clock starts at the device's current UTC time; the year is kept internally for leap years but not displayed. Station time is local mean solar time (UTC plus longitude divided by 15° per hour), not civil time: time zones, daylight saving and the equation of time are not included. Earth rotates once per mean solar day relative to the Sun. Solar declination uses an approximate annual formula for the simulated UTC date and updates at UTC midnight; the date control changes that date while preserving the time of day. Warp is linear between −1× and 1× and logarithmic beyond.</p>
-      <p>Orbits are circular, with J2-derived Sun-synchronous inclinations and an approximate Sun direction driven by declination. Node spread is angular, not hours of local time. Earth and its shadow are spherical/cylindrical; penumbra, the Sun's finite disc, real panel optical properties, spacecraft attitude and mutual occultations are omitted. The shadow status is a conservative geometric check, not an eclipse count.</p>
+      <p>One million satellites are distributed as evenly as possible among the selected shells. Base altitude is the inner perigee; spacing is between shell perigees. At nonzero eccentricity altitude and speed vary along each orbit: a satellite is fastest at perigee and slowest at apogee. Periods shown are the two-body Keplerian values.</p>
+      <p>Elliptical paths use Kepler's equation, with first-order secular J2 corrections to mean anomaly and perigee rotation. Inclinations use the first-order J2 Sun-synchronous node rate; the node is held fixed relative to a mean Sun. Eccentricity does not prevent Sun synchronism, but perigee rotates and a dawn–dusk plane can still enter eclipse, especially as season changes. This simplified model omits short-period perturbations, drag, other gravity terms and real Sun right-ascension variation; it is not operational orbit prediction. Changing orbit settings redefines the orbits at the simulation's start epoch. For tracking real satellites from TLE or OMM data, a dedicated SGP4 library such as <a href="https://github.com/shashwatak/satellite-js">satellite.js</a> is more appropriate.</p>
+      <p>Node spread is angular, not hours of local time. Earth and its shadow are spherical/cylindrical; penumbra, the Sun's finite disc, real panel optical properties, spacecraft attitude and mutual occultations are omitted. The shadow status is a conservative perigee-based check, not an eclipse count.</p>
     </details>
     </div>
   </div>
@@ -265,11 +291,8 @@
     const OMEGA_SUN = (2 * Math.PI) / (365.242189 * 86400); // rad/s (~0.9856 deg/day)
     const DAY_MS = 86400 * 1000;
 
-    // --- Constellation Setup: 500 shells x 2,000 sats = 1,000,000 ---
-    const NUM_SHELLS = 500;
-    const SATS_PER_SHELL = 2000;
-    const TOTAL_SATS = NUM_SHELLS * SATS_PER_SHELL;
-    const SHELL_SPACING_KM = 1.0;
+    const MAX_SHELLS = 500;
+    const TOTAL_SATS = 1000000;
 
     // --- Scene, Camera, Renderer ---
     const container = document.getElementById('canvas-container');
@@ -583,30 +606,38 @@
     const aPhase0 = new Float32Array(TOTAL_SATS);
     const aRaanOffset = new Float32Array(TOTAL_SATS);
 
-    let idx = 0;
-    for (let s = 0; s < NUM_SHELLS; s++) {
-      // Golden-ratio phase stagger between shells prevents artificial radial spokes
-      const shellStagger = (s * 2.39996323) % (Math.PI * 2);
-      for (let k = 0; k < SATS_PER_SHELL; k++) {
-        aShellIndex[idx] = s;
-        aPhase0[idx] = (k / SATS_PER_SHELL) * Math.PI * 2 + shellStagger;
-        // Deterministic pseudo-random offset in [-1, 1] for LTAN fanning
-        const hash = Math.sin(idx * 12.9898) * 43758.5453;
-        aRaanOffset[idx] = (hash - Math.floor(hash)) * 2.0 - 1.0;
-        idx++;
-      }
+    for (let idx = 0; idx < TOTAL_SATS; idx++) {
+      const hash = Math.sin(idx * 12.9898) * 43758.5453;
+      aRaanOffset[idx] = (hash - Math.floor(hash)) * 2.0 - 1.0;
     }
 
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute('aShellIndex', new THREE.BufferAttribute(aShellIndex, 1));
-    geometry.setAttribute('aPhase0', new THREE.BufferAttribute(aPhase0, 1));
+    geometry.setAttribute('aShellIndex', new THREE.BufferAttribute(aShellIndex, 1).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute('aPhase0', new THREE.BufferAttribute(aPhase0, 1).setUsage(THREE.DynamicDrawUsage));
     geometry.setAttribute('aRaanOffset', new THREE.BufferAttribute(aRaanOffset, 1));
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 3.0);
 
+    function distributeSatellites(shellCount) {
+      const baseCount = Math.floor(TOTAL_SATS / shellCount);
+      const extra = TOTAL_SATS % shellCount;
+      let idx = 0;
+      for (let shell = 0; shell < shellCount; shell++) {
+        const count = baseCount + (shell < extra ? 1 : 0);
+        const stagger = (shell * 2.39996323) % (2 * Math.PI);
+        for (let k = 0; k < count; k++, idx++) {
+          aShellIndex[idx] = shell;
+          aPhase0[idx] = (k / count) * 2 * Math.PI + stagger;
+        }
+      }
+      geometry.attributes.aShellIndex.needsUpdate = true;
+      geometry.attributes.aPhase0.needsUpdate = true;
+    }
+    distributeSatellites(MAX_SHELLS);
+
     // Keep each shell's phase bounded before converting it to GPU float precision.
-    const orbitPhases = new Float32Array(NUM_SHELLS);
+    const orbitPhases = new Float32Array(MAX_SHELLS * 4);
     const orbitPhaseTexture = new THREE.DataTexture(
-      orbitPhases, NUM_SHELLS, 1, THREE.RedFormat, THREE.FloatType
+      orbitPhases, MAX_SHELLS, 1, THREE.RGBAFormat, THREE.FloatType
     );
     orbitPhaseTexture.minFilter = THREE.NearestFilter;
     orbitPhaseTexture.magFilter = THREE.NearestFilter;
@@ -615,7 +646,8 @@
     const satUniforms = {
       uOrbitPhases: { value: orbitPhaseTexture },
       uBaseAltKm: { value: 1450.0 },
-      uShellStepKm: { value: SHELL_SPACING_KM },
+      uShellStepKm: { value: 1.0 },
+      uEccentricity: { value: 0 },
       uLtanSpreadRad: { value: 0.0 },
       uSunDir: { value: new THREE.Vector3(1, 0, 0) },
       uPixelRatio: { value: renderer.getPixelRatio() },
@@ -640,6 +672,7 @@
         uniform sampler2D uOrbitPhases;
         uniform float uBaseAltKm;
         uniform float uShellStepKm;
+        uniform float uEccentricity;
         uniform float uLtanSpreadRad;
         uniform vec3 uSunDir;
         uniform float uPixelRatio;
@@ -656,22 +689,30 @@
 
         void main() {
           float altKm = uBaseAltKm + aShellIndex * uShellStepKm;
-          float aKm = RE_KM + altKm;
-          float rNorm = aKm / RE_KM;
+          float e = uEccentricity;
+          float aKm = (RE_KM + altKm) / (1.0 - e);
+          float pKm = aKm * (1.0 - e * e);
 
           // Mean motion (rad/s)
           float n = sqrt(MU / (aKm * aKm * aKm));
 
-          // Exact Sun-synchronous inclination for this altitude shell
-          float cosI = -OMEGA_SUN / (1.5 * J2 * n * pow(RE_KM / aKm, 2.0));
+          // First-order, orbit-averaged J2 Sun-synchronous inclination.
+          float cosI = -OMEGA_SUN / (1.5 * J2 * n * pow(RE_KM / pKm, 2.0));
           cosI = clamp(cosI, -0.9999, 0.9999);
           float inc = acos(cosI);
 
-          // Orbital angle
-          float phase = texture2D(uOrbitPhases, vec2((aShellIndex + 0.5) / ${NUM_SHELLS.toFixed(1)}, 0.5)).r;
-          float theta = aPhase0 + phase;
-          float xOrb = rNorm * cos(theta);
-          float yOrb = rNorm * sin(theta);
+          vec2 phases = texture2D(uOrbitPhases, vec2((aShellIndex + 0.5) / ${MAX_SHELLS.toFixed(1)}, 0.5)).rg;
+          float meanAnomaly = mod(aPhase0 + phases.x, 6.28318530718);
+          float eccentricAnomaly = meanAnomaly;
+          for (int iteration = 0; iteration < 4; iteration++) {
+            eccentricAnomaly -= (eccentricAnomaly - e * sin(eccentricAnomaly) - meanAnomaly)
+              / (1.0 - e * cos(eccentricAnomaly));
+          }
+          float xEllipse = aKm / RE_KM * (cos(eccentricAnomaly) - e);
+          float yEllipse = aKm / RE_KM * sqrt(1.0 - e * e) * sin(eccentricAnomaly);
+          float cp = cos(phases.y), sp = sin(phases.y);
+          float xOrb = cp * xEllipse - sp * yEllipse;
+          float yOrb = sp * xEllipse + cp * yEllipse;
 
           // Dawn-dusk RAAN: 90 deg from Sun's equatorial projection (+X is vernal/sun baseline)
           float sunLon = atan(uSunDir.z, uSunDir.x);
@@ -776,6 +817,9 @@
       hudToggle.textContent = hudContent.hidden ? 'Show' : 'Hide';
     });
     const altSlider = document.getElementById('alt-slider');
+    const shellCountSlider = document.getElementById('shell-count-slider');
+    const shellStepSlider = document.getElementById('shell-step-slider');
+    const eccentricitySlider = document.getElementById('eccentricity-slider');
     const dateSlider = document.getElementById('date-slider');
     const ltanSlider = document.getElementById('ltan-slider');
     const speedSlider = document.getElementById('speed-slider');
@@ -836,25 +880,46 @@
     speedSlider.addEventListener('input', updateSpeed);
     updateSpeed();
 
-    function calcSsoInclinationDeg(altKm) {
-      const a = RE_KM + altKm;
+    function orbitParameters(perigeeAltKm, eccentricity) {
+      const a = (RE_KM + perigeeAltKm) / (1 - eccentricity);
+      const p = a * (1 - eccentricity * eccentricity);
       const n = Math.sqrt(MU / (a * a * a));
-      const cosI = -OMEGA_SUN / (1.5 * J2 * n * Math.pow(RE_KM / a, 2));
-      return (Math.acos(Math.max(-1, Math.min(1, cosI))) * 180) / Math.PI;
+      const factor = J2 * n * Math.pow(RE_KM / p, 2);
+      const cosI = -OMEGA_SUN / (1.5 * factor);
+      const inclination = Math.acos(cosI);
+      const perigeeRate = 0.75 * factor * (5 * cosI * cosI - 1);
+      const meanRate = n + 0.75 * factor * Math.sqrt(1 - eccentricity * eccentricity)
+        * (3 * cosI * cosI - 1);
+      return { a, n, inclination, perigeeRate, meanRate };
     }
 
     function updateEnvironment() {
       const baseAlt = parseFloat(altSlider.value);
+      const shellCount = Number(shellCountSlider.value);
+      const shellStep = Number(shellStepSlider.value);
+      const eccentricity = Number(eccentricitySlider.value);
       const declDeg = solarDeclinationDeg;
       const ltanDeg = parseFloat(ltanSlider.value);
 
       document.getElementById('alt-label').textContent = `${baseAlt.toLocaleString()} km`;
+      document.getElementById('shell-count-label').textContent = shellCount.toLocaleString();
+      document.getElementById('shell-step-label').textContent = `${shellStep.toFixed(1)} km`;
+      document.getElementById('eccentricity-label').textContent = eccentricity.toFixed(3);
       document.getElementById('declination-label').textContent =
         `${declDeg >= 0 ? '+' : ''}${declDeg.toFixed(2)}°`;
       document.getElementById('ltan-label').textContent = `±${ltanDeg.toFixed(1)}°`;
-      const incMin = calcSsoInclinationDeg(baseAlt);
-      const incMax = calcSsoInclinationDeg(baseAlt + (NUM_SHELLS - 1) * SHELL_SPACING_KM);
+      const inner = orbitParameters(baseAlt, eccentricity);
+      const outer = orbitParameters(baseAlt + (shellCount - 1) * shellStep, eccentricity);
+      const incMin = THREE.MathUtils.radToDeg(inner.inclination);
+      const incMax = THREE.MathUtils.radToDeg(outer.inclination);
       document.getElementById('inc-val').textContent = `${incMin.toFixed(2)}° – ${incMax.toFixed(2)}°`;
+      const periodMin = 2 * Math.PI / inner.n / 60;
+      const periodMax = 2 * Math.PI / outer.n / 60;
+      document.getElementById('period-val').textContent = `${periodMin.toFixed(1)} – ${periodMax.toFixed(1)} min`;
+      const apogeeMin = inner.a * (1 + eccentricity) - RE_KM;
+      const apogeeMax = outer.a * (1 + eccentricity) - RE_KM;
+      document.getElementById('apogee-val').textContent =
+        `${Math.round(apogeeMin).toLocaleString()} – ${Math.round(apogeeMax).toLocaleString()} km`;
 
       // Update Sun vector from seasonal declination
       const declRad = (declDeg * Math.PI) / 180;
@@ -863,6 +928,8 @@
       earthMat.uniforms.uSunDir.value.copy(sunDir);
       satUniforms.uSunDir.value.copy(sunDir);
       satUniforms.uBaseAltKm.value = baseAlt;
+      satUniforms.uShellStepKm.value = shellStep;
+      satUniforms.uEccentricity.value = eccentricity;
       satUniforms.uLtanSpreadRad.value = (ltanDeg * Math.PI) / 180;
 
       // Keep the Sun billboard on the inertial sun direction
@@ -872,9 +939,9 @@
       // The plane/Sun dot product varies linearly with cos(node offset).
       const spread = THREE.MathUtils.degToRad(ltanDeg);
       let eclipsePossible = false;
-      for (let shell = 0; shell < NUM_SHELLS; shell++) {
-        const altitude = baseAlt + shell * SHELL_SPACING_KM;
-        const inclination = THREE.MathUtils.degToRad(calcSsoInclinationDeg(altitude));
+      for (let shell = 0; shell < shellCount; shell++) {
+        const altitude = baseAlt + shell * shellStep;
+        const inclination = orbitParameters(altitude, eccentricity).inclination;
         const a = Math.sin(inclination) * Math.cos(declRad);
         const b = Math.cos(inclination) * Math.sin(declRad);
         const dotAtEdge = a * Math.cos(spread) + b;
@@ -883,7 +950,7 @@
           ? 0
           : Math.min(Math.abs(dotAtEdge), Math.abs(dotAtCenter));
         const radius = 1 + altitude / RE_KM;
-        if (minAbsDot < Math.sqrt(1 - 1 / (radius * radius))) {
+        if (minAbsDot < 1 / radius) {
           eclipsePossible = true;
           break;
         }
@@ -893,7 +960,10 @@
       statusEl.className = `stat-val ${eclipsePossible ? 'warn' : 'ok'}`;
     }
 
-    [altSlider, ltanSlider].forEach((el) =>
+    shellCountSlider.addEventListener('input', () => {
+      distributeSatellites(Number(shellCountSlider.value));
+    });
+    [altSlider, shellCountSlider, shellStepSlider, eccentricitySlider, ltanSlider].forEach((el) =>
       el.addEventListener('input', updateEnvironment)
     );
 
@@ -1058,7 +1128,7 @@
 
     // --- Animation Loop ---
     let lastPhaseTime = NaN;
-    let lastPhaseAltitude = NaN;
+    let lastOrbitSettings = '';
     let lastTime = performance.now();
     function animate(now) {
       requestAnimationFrame(animate);
@@ -1075,16 +1145,21 @@
       if (utcTimeEl.textContent !== utcText) utcTimeEl.textContent = utcText;
 
       const baseAltitude = satUniforms.uBaseAltKm.value;
-      if (elapsedSeconds !== lastPhaseTime || baseAltitude !== lastPhaseAltitude) {
-        for (let shell = 0; shell < NUM_SHELLS; shell++) {
-          const radius = RE_KM + baseAltitude + shell * SHELL_SPACING_KM;
-          const meanMotion = Math.sqrt(MU / (radius * radius * radius));
-          const period = 2 * Math.PI / meanMotion;
-          orbitPhases[shell] = meanMotion * (elapsedSeconds % period);
+      const shellStep = satUniforms.uShellStepKm.value;
+      const eccentricity = satUniforms.uEccentricity.value;
+      const shellCount = Number(shellCountSlider.value);
+      const orbitSettings = `${baseAltitude},${shellStep},${eccentricity},${shellCount}`;
+      if (elapsedSeconds !== lastPhaseTime || orbitSettings !== lastOrbitSettings) {
+        for (let shell = 0; shell < shellCount; shell++) {
+          const orbit = orbitParameters(baseAltitude + shell * shellStep, eccentricity);
+          const meanPeriod = 2 * Math.PI / orbit.meanRate;
+          const perigeePeriod = 2 * Math.PI / Math.abs(orbit.perigeeRate);
+          orbitPhases[4 * shell] = orbit.meanRate * (elapsedSeconds % meanPeriod);
+          orbitPhases[4 * shell + 1] = orbit.perigeeRate * (elapsedSeconds % perigeePeriod);
         }
         orbitPhaseTexture.needsUpdate = true;
         lastPhaseTime = elapsedSeconds;
-        lastPhaseAltitude = baseAltitude;
+        lastOrbitSettings = orbitSettings;
       }
 
       sunDirWorld.copy(satUniforms.uSunDir.value);
